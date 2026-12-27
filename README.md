@@ -144,7 +144,7 @@ Install the following:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/DOCU-AI.git
+git clone https://github.com/GnanaKishore-23/DOCU-AI
 
 cd DOCU-AI
 ```
