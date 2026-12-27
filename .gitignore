@@ -1,0 +1,35 @@
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.env
+.env.*
+
+# Python test/cache
+.pytest_cache/
+.mypy_cache/
+
+# Uploaded documents and vector database
+backend/uploads/
+backend/chroma_db/
+backend/chroma/
+backend/data/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.*
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
