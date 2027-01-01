@@ -1,22 +1,22 @@
-
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/useAuth";
+import { getApiErrorMessage } from "../services/api";
 
 export default function Register() {
   const navigate = useNavigate();
+  const { register } = useAuth();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const handleRegister = async (e: FormEvent<HTMLFormElement>) => {
+  async function handleRegister(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-
     setError("");
     setSuccess("");
 
@@ -37,42 +37,9 @@ export default function Register() {
 
     try {
       setLoading(true);
+      await register(fullName, email, password);
 
-      const response = await fetch(
-        "http://localhost:8000/api/auth/register",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            full_name: fullName.trim(),
-            email: email.trim(),
-            password: password,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        let message = "Registration failed. Please try again.";
-
-        if (typeof data.detail === "string") {
-          message = data.detail;
-        } else if (Array.isArray(data.detail)) {
-          message = data.detail
-            .map((item: { msg?: string }) => item.msg || "Invalid input")
-            .join(", ");
-        }
-
-        throw new Error(message);
-      }
-
-      setSuccess(
-        "Account created successfully! Redirecting to login..."
-      );
-
+      setSuccess("Account created successfully! Redirecting to login...");
       setFullName("");
       setEmail("");
       setPassword("");
@@ -81,52 +48,39 @@ export default function Register() {
       setTimeout(() => {
         navigate("/login");
       }, 1500);
-
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to connect to the server."
+        getApiErrorMessage(err, "Registration failed. Please try again.")
       );
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 py-10">
-
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10">
       <div className="w-full max-w-md">
-
-        {/* Logo and heading */}
-        <div className="text-center mb-8">
-
+        <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-2xl font-bold text-white shadow-lg shadow-blue-600/20">
             AI
           </div>
-
-          <h1 className="text-3xl font-bold text-white">
-            Create Account
-          </h1>
-
+          <h1 className="text-3xl font-bold text-white">Create Account</h1>
           <p className="mt-2 text-sm text-slate-400">
             Start chatting with your documents using AI.
           </p>
-
         </div>
 
-        {/* Registration form */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
-
           <form onSubmit={handleRegister} className="space-y-5">
-
-            {/* Full Name */}
             <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">
+              <label
+                htmlFor="register-name"
+                className="mb-2 block text-sm font-medium text-slate-300"
+              >
                 Full Name
               </label>
-
               <input
+                id="register-name"
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -137,13 +91,15 @@ export default function Register() {
               />
             </div>
 
-            {/* Email */}
             <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">
+              <label
+                htmlFor="register-email"
+                className="mb-2 block text-sm font-medium text-slate-300"
+              >
                 Email Address
               </label>
-
               <input
+                id="register-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -154,13 +110,15 @@ export default function Register() {
               />
             </div>
 
-            {/* Password */}
             <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">
+              <label
+                htmlFor="register-password"
+                className="mb-2 block text-sm font-medium text-slate-300"
+              >
                 Password
               </label>
-
               <input
+                id="register-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -172,13 +130,15 @@ export default function Register() {
               />
             </div>
 
-            {/* Confirm Password */}
             <div>
-              <label className="mb-2 block text-sm font-medium text-slate-300">
+              <label
+                htmlFor="register-confirm"
+                className="mb-2 block text-sm font-medium text-slate-300"
+              >
                 Confirm Password
               </label>
-
               <input
+                id="register-confirm"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -189,21 +149,18 @@ export default function Register() {
               />
             </div>
 
-            {/* Error */}
             {error && (
               <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
                 {error}
               </div>
             )}
 
-            {/* Success */}
             {success && (
               <div className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-400">
                 {success}
               </div>
             )}
 
-            {/* Submit */}
             <button
               type="submit"
               disabled={loading}
@@ -211,10 +168,8 @@ export default function Register() {
             >
               {loading ? "Creating Account..." : "Create Account"}
             </button>
-
           </form>
 
-          {/* Login link */}
           <p className="mt-6 text-center text-sm text-slate-400">
             Already have an account?{" "}
             <Link
@@ -224,13 +179,11 @@ export default function Register() {
               Sign in
             </Link>
           </p>
-
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-500">
           Secure AI-powered document assistant
         </p>
-
       </div>
     </div>
   );

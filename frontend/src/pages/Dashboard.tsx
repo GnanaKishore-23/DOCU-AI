@@ -1,36 +1,57 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { RefreshCw, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import api from "../services/api";
-
-interface DocumentItem {
-  id: number;
-  filename: string;
-  pages: number;
-  status: string;
-}
-
-const ACCEPTED_FILES =
-  ".pdf,.docx,.pptx,.xlsx,.xls,.csv,.txt,.md";
+import DocumentCard from "../components/DocumentCard";
+import FileUpload from "../components/FileUpload";
+import Navbar from "../components/Navbar";
+import api, { getApiErrorMessage } from "../services/api";
+import type { DocumentItem } from "../types";
 
 export default function Dashboard() {
   const navigate = useNavigate();
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [files, setFiles] = useState<File[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  function handleLogout() {
-    localStorage.removeItem("access_token");
-    navigate("/login");
-  }
+  const fetchDocuments = useCallback(async () => {
+    const response = await api.get<DocumentItem[]>("/documents/");
+    return response.data;
+  }, []);
 
-  async function loadDocuments() {
-    const response = await api.get("/documents/");
-    setDocuments(response.data);
-  }
+  const refreshDocuments = useCallback(async () => {
+    try {
+      const data = await fetchDocuments();
+      setDocuments(data);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Unable to load your documents."));
+    }
+  }, [fetchDocuments]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    api
+      .get<DocumentItem[]>("/documents/")
+      .then((response) => {
+        if (!cancelled) {
+          setDocuments(response.data);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(getApiErrorMessage(err, "Unable to load your documents."));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function uploadDocuments() {
     if (!files.length || loading) return;
@@ -50,285 +71,169 @@ export default function Dashboard() {
         try {
           await api.post("/documents/upload", formData);
           successful++;
-        } catch (err: any) {
-          console.error(`Upload failed: ${file.name}`, err);
-
+        } catch (err: unknown) {
           failed.push(
-            `${file.name}: ${
-              err.response?.data?.detail || "Upload failed"
-            }`
+            `${file.name}: ${getApiErrorMessage(err, "Upload failed")}`
           );
         }
       }
 
-      await loadDocuments();
-
-      setSuccess(`${successful} file(s) uploaded successfully.`);
-
-      if (failed.length) {
-        setError(failed.join("\n"));
-      }
+      const data = await fetchDocuments();
+      setDocuments(data);
 
       if (successful > 0) {
+        setSuccess(`${successful} file(s) uploaded successfully.`);
         setFiles([]);
-
-        const input = document.getElementById(
-          "document-upload"
-        ) as HTMLInputElement;
-
-        if (input) input.value = "";
       }
 
-    } catch (err) {
-      console.error("Document loading failed:", err);
-      setError("Unable to refresh your documents.");
+      if (failed.length > 0) {
+        setError(failed.join("\n"));
+      }
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, "Unable to refresh your documents."));
     } finally {
       setLoading(false);
     }
   }
 
-  useEffect(() => {
-    loadDocuments().catch((err) => {
-      console.error(err);
-      setError("Unable to load your documents.");
-    });
-  }, []);
+  async function handleDeleteDocument(doc: DocumentItem) {
+    const confirmed = window.confirm(
+      `Delete "${doc.filename}" and all indexed chunks? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(doc.id);
+    setError("");
+    setSuccess("");
+
+    try {
+      await api.delete(`/documents/${doc.id}`);
+      setDocuments((prev) => prev.filter((item) => item.id !== doc.id));
+      setSuccess(`Deleted "${doc.filename}".`);
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, "Unable to delete document."));
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const filteredDocuments = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return documents;
+    return documents.filter((doc) =>
+      doc.filename.toLowerCase().includes(query)
+    );
+  }, [documents, searchQuery]);
 
   const totalUnits = documents.reduce(
     (total, doc) => total + (doc.pages || 0),
     0
   );
-
   const readyDocuments = documents.filter(
     (doc) => doc.status === "ready"
   ).length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
+      <Navbar />
 
-      <nav className="border-b border-slate-800 bg-slate-900 px-8 py-5">
-        <div className="max-w-7xl mx-auto flex justify-between items-center">
-
-          <div>
-            <h1 className="text-2xl font-bold text-blue-400">
-              DOCU AI
-            </h1>
-            <p className="text-xs text-slate-400">
-              Intelligent Document Assistant
-            </p>
-          </div>
-
-          <div className="flex items-center gap-5">
-            <button
-              onClick={() => navigate("/dashboard")}
-              className="text-blue-400 font-semibold"
-            >
-              Dashboard
-            </button>
-
-            <button
-              onClick={() => navigate("/chat")}
-              className="text-slate-300 hover:text-white"
-            >
-              AI Chat
-            </button>
-
-            <button
-              onClick={handleLogout}
-              className="bg-red-600 hover:bg-red-700 px-4 py-2 rounded-lg"
-            >
-              Logout
-            </button>
-          </div>
-
-        </div>
-      </nav>
-
-      <main className="max-w-7xl mx-auto p-8">
-
+      <main className="mx-auto max-w-7xl p-6 sm:p-8">
         <div className="mb-8">
-          <h2 className="text-3xl font-bold">
-            Welcome to your workspace
-          </h2>
-          <p className="text-slate-400 mt-2">
+          <h2 className="text-3xl font-bold">Welcome to your workspace</h2>
+          <p className="mt-2 text-slate-400">
             Upload documents and interact with them using AI.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
-
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-xl">
-            <p className="text-slate-400">Total Documents</p>
-            <h3 className="text-3xl font-bold mt-2">
-              {documents.length}
-            </h3>
+        <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-3">
+          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-sm text-slate-400">Total Documents</p>
+            <h3 className="mt-2 text-3xl font-bold">{documents.length}</h3>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-xl">
-            <p className="text-slate-400">Extracted Content Units</p>
-            <h3 className="text-3xl font-bold mt-2">
-              {totalUnits}
-            </h3>
+          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-sm text-slate-400">Extracted Content Units</p>
+            <h3 className="mt-2 text-3xl font-bold">{totalUnits}</h3>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-xl">
-            <p className="text-slate-400">Processed Documents</p>
-            <h3 className="text-3xl font-bold mt-2">
-              {readyDocuments}
-            </h3>
+          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-sm text-slate-400">Processed Documents</p>
+            <h3 className="mt-2 text-3xl font-bold">{readyDocuments}</h3>
           </div>
-
         </div>
 
-        <section className="bg-slate-900 border border-slate-800 p-7 rounded-xl mb-8">
-
-          <h3 className="text-xl font-semibold mb-2">
-            Upload Documents
-          </h3>
-
-          <p className="text-slate-400 mb-5">
-            Upload PDF, Word, PowerPoint, Excel, CSV, TXT and Markdown files.
-          </p>
-
-          <input
-            id="document-upload"
-            type="file"
-            multiple
-            accept={ACCEPTED_FILES}
-            disabled={loading}
-            onChange={(e) => {
-              setFiles(Array.from(e.target.files || []));
-              setError("");
-              setSuccess("");
-            }}
-            className="block w-full text-sm text-slate-300
-              file:mr-4 file:py-2 file:px-4
-              file:rounded-lg file:border-0
-              file:bg-blue-600 file:text-white
-              hover:file:bg-blue-700"
-          />
-
-          {files.length > 0 && (
-            <div className="mt-4 space-y-2">
-              <p className="text-sm text-slate-300">
-                Selected files: {files.length}
-              </p>
-
-              {files.map((file) => (
-                <p
-                  key={`${file.name}-${file.size}`}
-                  className="text-sm text-blue-400"
-                >
-                  {file.name}
-                </p>
-              ))}
-            </div>
-          )}
-
-          <button
-            onClick={uploadDocuments}
-            disabled={!files.length || loading}
-            className="mt-5 bg-blue-600 hover:bg-blue-700
-              px-6 py-3 rounded-lg font-semibold
-              disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {loading ? "Processing files..." : "Upload Files"}
-          </button>
-
-          {error && (
-            <p className="text-red-400 mt-4 whitespace-pre-wrap">
-              {error}
-            </p>
-          )}
-
-          {success && (
-            <p className="text-green-400 mt-4">
-              {success}
-            </p>
-          )}
-
-        </section>
+        <FileUpload
+          files={files}
+          loading={loading}
+          error={error}
+          success={success}
+          onFilesChange={(nextFiles) => {
+            setFiles(nextFiles);
+            setError("");
+            setSuccess("");
+          }}
+          onUpload={uploadDocuments}
+        />
 
         <section>
-
-          <div className="flex justify-between items-center mb-5">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-xl font-semibold">
-                My Documents
-              </h3>
-              <p className="text-slate-400 text-sm mt-1">
+              <h3 className="text-xl font-semibold">My Documents</h3>
+              <p className="mt-1 text-sm text-slate-400">
                 Manage your uploaded documents.
               </p>
             </div>
 
-            <button
-              onClick={() => loadDocuments().catch(console.error)}
-              className="bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-lg"
-            >
-              Refresh
-            </button>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-
-            {documents.map((doc) => (
-              <div
-                key={doc.id}
-                className="bg-slate-900 border border-slate-800
-                  p-6 rounded-xl hover:border-blue-500 transition"
-              >
-
-                <div className="flex justify-between items-start gap-2">
-                  <h4 className="font-semibold break-all">
-                    {doc.filename}
-                  </h4>
-
-                  <span className={`text-xs px-2 py-1 rounded ${
-                    doc.status === "ready"
-                      ? "bg-green-900 text-green-300"
-                      : doc.status === "failed"
-                      ? "bg-red-900 text-red-300"
-                      : "bg-yellow-900 text-yellow-300"
-                  }`}>
-                    {doc.status}
-                  </span>
-                </div>
-
-                <p className="text-slate-400 text-sm mt-4">
-                  {doc.pages} extracted units
-                </p>
-
-                <button
-                  onClick={() =>
-                    navigate(`/chat?document=${doc.id}`)
-                  }
-                  disabled={doc.status !== "ready"}
-                  className="mt-5 w-full bg-blue-600
-                    hover:bg-blue-700 px-4 py-2 rounded-lg
-                    disabled:opacity-40"
-                >
-                  Chat with Document
-                </button>
-
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter by filename..."
+                  className="rounded-lg border border-slate-700 bg-slate-900 py-2 pl-9 pr-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-blue-500"
+                />
               </div>
-            ))}
 
+              <button
+                type="button"
+                onClick={refreshDocuments}
+                className="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm transition hover:bg-slate-700"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Refresh
+              </button>
+            </div>
           </div>
 
-          {documents.length === 0 && (
-            <div className="bg-slate-900 border border-slate-800
-              rounded-xl p-10 text-center">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredDocuments.map((doc) => (
+              <DocumentCard
+                key={doc.id}
+                document={doc}
+                deleting={deletingId === doc.id}
+                onChat={(id) => navigate(`/chat?document=${id}`)}
+                onDelete={handleDeleteDocument}
+              />
+            ))}
+          </div>
+
+          {filteredDocuments.length === 0 && (
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-10 text-center">
               <p className="text-slate-300">
-                No documents uploaded yet.
+                {documents.length === 0
+                  ? "No documents uploaded yet."
+                  : "No documents match your filter."}
               </p>
-              <p className="text-slate-500 text-sm mt-2">
-                Upload your first document to get started.
+              <p className="mt-2 text-sm text-slate-500">
+                {documents.length === 0
+                  ? "Upload your first document to get started."
+                  : "Try clearing the search box."}
               </p>
             </div>
           )}
-
         </section>
-
       </main>
     </div>
   );

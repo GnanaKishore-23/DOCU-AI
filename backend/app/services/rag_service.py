@@ -1,233 +1,92 @@
+import logging
+from collections.abc import Generator
+from typing import Any
 
-from app.services.vector_service import search_chunks
-from app.services.llm_service import stream_answer
+from app.services.llm_service import generate_answer, stream_answer
+from app.services.retrieval_service import retrieve_context
+
+logger = logging.getLogger(__name__)
+
+NOT_FOUND_MESSAGE = (
+    "I could not find relevant information in the selected documents."
+)
+
+
+def build_rag_prompt(context: str, question: str) -> str:
+    return f"""
+You are an intelligent document question-answering assistant.
+
+Answer the user's question using ONLY the supplied document context.
+
+Rules:
+1. Do not invent facts.
+2. If the context does not contain the answer,
+   clearly say that the information was not found.
+3. Use clear and understandable language.
+4. Cite sources using [Source 1], [Source 2], etc.
+5. Do not create citations for sources that do not support your answer.
+
+DOCUMENT CONTEXT:
+
+{context}
+
+USER QUESTION:
+
+{question}
+
+ANSWER:
+""".strip()
 
 
 def answer_question(
     question: str,
     document_ids: list[int],
-    document_names: dict | None = None
-):
-    """
-    Retrieve relevant chunks and generate an answer.
-
-    This function returns a complete answer.
-    """
-
-    retrieved_chunks = search_chunks(
+    document_names: dict[int, str] | None = None,
+) -> dict[str, Any]:
+    """Retrieve relevant chunks and generate a complete answer."""
+    context, sources = retrieve_context(
         query=question,
         document_ids=document_ids,
-        top_k=5
+        document_names=document_names,
     )
 
-    if not retrieved_chunks:
-        return {
-            "answer": (
-                "I could not find relevant information "
-                "in the selected documents."
-            ),
-            "sources": []
-        }
+    if not context:
+        return {"answer": NOT_FOUND_MESSAGE, "sources": []}
 
-    context_parts = []
-    sources = []
-
-    for index, chunk in enumerate(retrieved_chunks):
-
-        metadata = chunk["metadata"]
-
-        document_id = int(metadata["document_id"])
-
-        location_label = metadata.get(
-            "location_label",
-            f"Page {metadata.get('page', 0)}"
-        )
-
-        context_parts.append(
-            f"""
-[Source {index + 1}]
-Document: {
-    (document_names or {}).get(
-        document_id, "Unknown document"
-    )
-}
-Location: {location_label}
-
-Content:
-{chunk['text']}
-"""
-        )
-
-        sources.append({
-            "document_id": document_id,
-            "filename": (document_names or {}).get(
-                document_id, "Unknown document"
-            ),
-            "page": metadata.get("page", 0),
-            "location_type": metadata.get(
-                "location_type", "page"
-            ),
-            "location_label": location_label,
-            "content": chunk["text"]
-        })
-
-    context = "\n\n".join(context_parts)
-
-    prompt = f"""
-You are an intelligent document question-answering assistant.
-
-Answer the user's question using ONLY the supplied document context.
-
-Rules:
-1. Do not invent facts.
-2. If the context does not contain the answer,
-   clearly say that the information was not found.
-3. Use clear and understandable language.
-4. Cite sources using [Source 1], [Source 2], etc.
-5. Do not create citations for sources that do not support your answer.
-
-DOCUMENT CONTEXT:
-
-{context}
-
-USER QUESTION:
-
-{question}
-
-ANSWER:
-"""
-
-    # Use the normal non-streaming LLM function if needed.
-    from app.services.llm_service import generate_answer
-
+    prompt = build_rag_prompt(context=context, question=question)
     answer = generate_answer(prompt)
-
-    return {
-        "answer": answer,
-        "sources": sources
-    }
+    return {"answer": answer, "sources": sources}
 
 
 def stream_answer_question(
     question: str,
     document_ids: list[int],
-    document_names: dict
-):
-    """
-    Retrieve relevant document chunks and stream
-    the generated answer from Ollama.
-    """
-
-    retrieved_chunks = search_chunks(
+    document_names: dict[int, str],
+) -> Generator[dict[str, Any], None, None]:
+    """Retrieve relevant chunks and stream the generated answer from Ollama."""
+    context, sources = retrieve_context(
         query=question,
         document_ids=document_ids,
-        top_k=5
+        document_names=document_names,
     )
 
-    if not retrieved_chunks:
-
-        yield {
-            "type": "token",
-            "content": (
-                "I could not find relevant information "
-                "in the selected documents."
-            )
-        }
-
+    if not context:
+        yield {"type": "token", "content": NOT_FOUND_MESSAGE}
         yield {"type": "done"}
-
         return
 
-    context_parts = []
-    sources = []
+    yield {"type": "sources", "sources": sources}
 
-    for index, chunk in enumerate(retrieved_chunks):
-
-        metadata = chunk["metadata"]
-
-        document_id = int(metadata["document_id"])
-
-        location_label = metadata.get(
-            "location_label",
-            f"Page {metadata.get('page', 0)}"
-        )
-
-        filename = document_names.get(
-            document_id,
-            "Unknown document"
-        )
-
-        context_parts.append(
-            f"""
-[Source {index + 1}]
-Document: {filename}
-Location: {location_label}
-
-Content:
-{chunk['text']}
-"""
-        )
-
-        sources.append({
-            "document_id": document_id,
-            "filename": filename,
-            "page": metadata.get("page", 0),
-            "location_type": metadata.get(
-                "location_type", "page"
-            ),
-            "location_label": location_label,
-            "content": chunk["text"]
-        })
-
-    # Send sources before generating the answer.
-    yield {
-        "type": "sources",
-        "sources": sources
-    }
-
-    context = "\n\n".join(context_parts)
-
-    prompt = f"""
-You are an intelligent document question-answering assistant.
-
-Answer the user's question using ONLY the supplied document context.
-
-Rules:
-1. Do not invent facts.
-2. If the context does not contain the answer,
-   clearly say that the information was not found.
-3. Use clear and understandable language.
-4. Cite sources using [Source 1], [Source 2], etc.
-5. Do not create citations for sources that do not support your answer.
-
-DOCUMENT CONTEXT:
-
-{context}
-
-USER QUESTION:
-
-{question}
-
-ANSWER:
-"""
+    prompt = build_rag_prompt(context=context, question=question)
 
     try:
-
         for token in stream_answer(prompt):
-
             if token:
-                yield {
-                    "type": "token",
-                    "content": token
-                }
-
+                yield {"type": "token", "content": token}
         yield {"type": "done"}
-
-    except Exception as exc:
-
-        print("LLM streaming error:", repr(exc))
-
+    except Exception:
+        logger.exception("LLM streaming error.")
         yield {
             "type": "error",
-            "message": "AI generation failed. Check the backend terminal."
+            "message": "AI generation failed. Check the backend logs for details.",
         }

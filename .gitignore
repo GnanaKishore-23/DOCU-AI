@@ -6,6 +6,8 @@ venv/
 .venv/
 .env
 .env.*
+!.env.example
+!backend/.env.example
 
 # Python test/cache
 .pytest_cache/
@@ -22,6 +24,7 @@ frontend/node_modules/
 frontend/dist/
 frontend/.env
 frontend/.env.*
+!frontend/.env.example
 
 # IDE
 .vscode/
