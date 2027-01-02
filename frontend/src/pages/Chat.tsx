@@ -287,7 +287,7 @@ export default function Chat() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-white">
+    <div className="backdrop flex h-dvh flex-col ">
       <Navbar />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
